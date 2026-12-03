@@ -113,9 +113,10 @@ def test_a_nested_global():
 
 
 def test_preflight_reads_a_nested_global(tmp_path):
-    import subprocess, sys
+    import os, subprocess, sys
     (tmp_path / 'p.py').write_text('from scramjit import scram\nT = ((1.0, 2), 3)\n@scram\ndef f(x: float):\n    (a, b), c = T\n    return a * x + b + c\n')
-    r = subprocess.run([sys.executable, '-m', 'scramjit', 'preflight', 'p.py'], cwd=tmp_path, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, '-m', 'scramjit', 'preflight', 'p.py'], cwd=tmp_path, capture_output=True, text=True,
+                       encoding='utf-8', env=dict(os.environ, PYTHONIOENCODING='utf-8'))
     assert '✓ f' in r.stdout, r.stdout + r.stderr
 
 
