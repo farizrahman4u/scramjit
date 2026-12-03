@@ -81,6 +81,91 @@ def libm_address(name):
     return struct.unpack_from('<Q', _libm_table(), 8 * LIBM.index(name))[0]
 
 
+_DLPACK = {}               # type -> whether it's another library's tensor, passed through __dlpack__
+_DEVICES = {1: 'the CPU', 2: 'a CUDA GPU', 3: 'CUDA host memory', 4: 'OpenCL', 7: 'Vulkan', 8: 'Metal', 9: 'VPI',
+            10: 'a ROCm GPU', 11: 'ROCm host memory', 13: 'CUDA managed memory', 14: 'oneAPI'}
+
+
+def _is_dlpack(t):
+    """A tensor type of another library (torch, JAX, CuPy): it has __dlpack__ and isn't numpy's own."""
+    r = _DLPACK.get(t)
+    if r is None:
+        np = sys.modules.get('numpy')
+        r = _DLPACK[t] = hasattr(t, '__dlpack__') and hasattr(t, '__dlpack_device__') \
+            and not (np is not None and issubclass(t, (np.ndarray, np.generic)))
+    return r
+
+
+def _as_numpy(t):
+    """How a tensor of type t becomes the numpy array sharing its memory: torch's own .numpy() is that, in half
+    the time of np.from_dlpack, which every other library gets."""
+    if t.__module__ == 'torch' and t.__name__ == 'Tensor':
+        return t.numpy
+    return sys.modules['numpy'].from_dlpack
+
+
+def _dlpack_views(args):
+    """(the arguments with each tensor as the numpy array sharing its memory, None), or (None, why not)."""
+    import numpy as np
+    out = []
+    for x in args:
+        if not _is_dlpack(type(x)):
+            out.append(x)
+            continue
+        name = f'{type(x).__module__.split(".")[0]}.{type(x).__name__}'
+        try:
+            device = x.__dlpack_device__()[0]
+        except Exception as e:           # noqa: BLE001 - the library's own refusal, reported
+            return None, f'a {name} argument has no device: {e}'
+        if device != 1:
+            where = _DEVICES.get(int(device), f'device type {int(device)}')
+            return None, f'a {name} argument is on {where}, not the CPU; compiled code reads only memory the CPU can'
+        try:
+            out.append(np.from_dlpack(x))
+        except (BufferError, TypeError, ValueError, RuntimeError) as e:
+            return None, f'a {name} argument can\'t be shared with numpy: {e}'
+    return tuple(out), None
+
+
+class _TurnedDown(Exception):
+    """A plan's checks failed for a call with tensors: it goes the general way, with the tensors themselves."""
+
+
+def _turned_down(args):
+    raise _TurnedDown
+
+
+def _untouched(r, views, real):
+    """A tensor returned untouched is the tensor, not the numpy array standing for it."""
+    for v, x in zip(views, real):
+        if r is v and v is not x:
+            return x
+    return r
+
+
+def _dlpack_plan(f, entry, views, real):
+    """A plan for calls with tensors at these places: each made the numpy array sharing its memory, then the plan
+    for those arrays. Anything that plan turns down, or a tensor numpy won't take, goes through f._call_dlpack."""
+    inner = _make_plan(f, entry, views, then=_turned_down)
+    if inner is f._slow_call:
+        return None
+    at = [(i, _as_numpy(type(x))) for i, x in enumerate(real) if _is_dlpack(type(x))]
+
+    def plan(*args):
+        views = list(args)
+        try:
+            for i, as_numpy in at:
+                views[i] = as_numpy(args[i])
+        except Exception:                # noqa: BLE001 - a GPU tensor, one needing grad: _call_dlpack says why
+            return f._call_dlpack(args)
+        try:
+            r = inner(*views)            # turned down only by its checks, before the kernel runs
+        except _TurnedDown:
+            return f._call_dlpack(args)
+        return _untouched(r, views, args)
+    return plan
+
+
 def _arg_type(x):
     """The compiled type of an argument, or None if it isn't compiled."""
     t = type(x)
@@ -2029,7 +2114,7 @@ def _deep_guards(env, i, tag, x, t, n, path, again, leaves, places):
     return out
 
 
-def _make_plan(f, entry, args):
+def _make_plan(f, entry, args, then=None):
     """A small function for calls with these argument types, or f._slow_call if they need the general
     path. It's generated because a call is where the time goes: what's known from the types is decided
     here, once. Anything it can't vouch for at call time (an int past 64 bits, an array of another
@@ -2038,7 +2123,7 @@ def _make_plan(f, entry, args):
         return _pooled_plan(f, entry, args)
     if any(t.kind in ('glist', 'record', 'gset') for t in entry.types) or entry.counts is not None or entry.ret.kind in ('list', 'glist', 'record', 'gset') or (entry.ret.kind == 'tuple' and any(t.kind in ('glist', 'record', 'gset') for t in entry.ret.elem)) or entry.instance_ret or any(t.kind in ('pool', 'ref') for t in entry.types):
         return f._slow_call
-    env = {'kernel': entry.kernel, 'slow': f._slow, 'failed': f._failed, 'box': f._box, 'ret': entry.ret, 'pool': [], 'compiled': entry,
+    env = {'kernel': entry.kernel, 'slow': then or f._slow, 'failed': f._failed, 'box': f._box, 'ret': entry.ret, 'pool': [], 'compiled': entry,
            'addressof': ctypes.addressof, 'from_buffer': ctypes.c_char.from_buffer, 'bytearray': bytearray, 'memoryview': memoryview}
     names = [f'a{i}' for i in range(len(args))]
     real = names[:len(args) - len(f._hidden or ())]
@@ -2551,6 +2636,8 @@ class Function:
             if len(key) == len(self._fast) - 1:
                 self._fast = key + (plan,)              # the front tries these types first from now on
             return plan(*args)
+        if any(map(_is_dlpack, key)):
+            return self._call_dlpack(args)
         for i, p, ann in self._contracts:
             if i < len(args) and not _contract_ok(args[i], ann):
                 raise TypeError(f'{self.__name__}() argument {p!r} must be {_ANNOTATIONS[ann]}, '
@@ -2569,6 +2656,33 @@ class Function:
         if entry is PYTHON:
             return self._py(*real)
         return self._run(entry, args)
+
+    def _call_dlpack(self, real):
+        """A call with tensors of another library (torch, JAX, CuPy): each is passed as the numpy array
+        np.from_dlpack gives, sharing its memory, so writes reach the tensor. What runs as Python gets the tensors
+        themselves, and a function returning one untouched returns it."""
+        for i, p, ann in self._contracts:
+            if i < len(real) and not _contract_ok(real[i], ann):
+                raise TypeError(f'{self.__name__}() argument {p!r} must be {_ANNOTATIONS[ann]}, '
+                                f'not {type(real[i]).__name__}')
+        views, why = _dlpack_views(real)
+        if why is not None:
+            warnings.warn_explicit(f'{self.__name__}() runs as Python: {why}', FallbackWarning, self._filename, self._first)
+            return self._py(*real)
+        args, key = self._args_and_key(views)
+        entry = self._cache.get(key)
+        if entry is None:
+            entry = self._specialize(key, args)
+        if entry is PYTHON:
+            return self._py(*real)
+        if _profile:
+            return _untouched(self._timed(key, entry, args), views, real)
+        types = tuple(map(type, real))
+        if types not in self._plans:             # one plan for these types: what it turns down comes here
+            plan = _dlpack_plan(self, entry, args, real)
+            if plan is not None:
+                self._set_plan(types, plan)
+        return _untouched(self._run(entry, args), views, real)
 
     def _args_and_key(self, real):
         """The arguments with the globals after them, and the call's signature. A method found in it may read globals
