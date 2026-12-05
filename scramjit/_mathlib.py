@@ -372,7 +372,6 @@ static void sj_adopt(sj_heap *h, sj_block *b) {      /* a block a called functio
 static int64_t sj_phase(sj_heap *h) {               /* a mark no other sweep, of this heap or another, uses */
     return ((int64_t)(uintptr_t)h << 8) ^ ((++h->sweeps & 0x7f) << 1) | 1;
 }
-int sj_release(int64_t block) { free((void *)(uintptr_t)block); return 0; }
 """),
     'np_folds': ((), """
 static int64_t sj_np_sum_i(const int64_t *a, int64_t n, int64_t st) {
