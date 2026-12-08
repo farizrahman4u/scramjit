@@ -2882,7 +2882,7 @@ class Function:
         if c.calls:                      # room for the trace of a failed call
             entry.tb_at = entry.io_size
             entry.io_size += 8 * (1 + len(c.unit.frames))
-        entry.free = getattr(module, 'sj_release', None) if c.makes or c.ret.kind == 'list' else None
+        entry.free = module.free if c.makes or c.ret.kind == 'list' else None
         entry.gl_types = {i: c.env[p] for i, p in enumerate(c.params) if c.env[p].kind in ('glist', 'record', 'gset')}   # as appends made them
         if counts:
             entry.counts = bytearray(8 * max(len(c.count_lines), 1))

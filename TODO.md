@@ -288,8 +288,7 @@ after with `bench/`, and write the numbers into the item when done.
   function's boundary now, as Emscripten's, so Pyodide's libm `frexp(double, int *)` by address works; the bit-level
   `frexp` workaround can go if wanted. A host `long` parameter still differs (Emscripten's is 32-bit).
 
-- **Large `malloc` in Pyodide returns NULL (cimo 2026-11-07),** where a 4 GiB request returned a small block; and
-  `module.free` works there, so `sj_release` can go: issue #5.
+- **Large `malloc` in Pyodide returns NULL (cimo 2026-11-07),** where a 4 GiB request returned a small block.
 
 - **Half types are accepted (cimo 2026-11-06):** `_Float16` and `__bf16` as storage, computed in `float`, converted
   by runtime calls (hardware conversions and vectorized loads still open, cimo's `TODO.md` Adoption #6). Enough
