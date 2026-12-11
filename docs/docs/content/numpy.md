@@ -8,6 +8,23 @@ Arrays are passed by pointer, shape and strides, never copied. Writes go to your
 
 Negative indices count from the end, as in Python. Indices are bounds-checked by default and raise `IndexError`; see [Semantics](semantics.md).
 
+### Tensors from torch, JAX and CuPy
+
+From 0.0.8 a tensor of another library is an array too, with no `.numpy()` first: anything with `__dlpack__` whose memory is on the CPU is passed as the numpy array sharing that memory (`np.from_dlpack`, or torch's own `.numpy()`), so nothing is copied, and writes reach the tensor. Before numpy 2.1, as in Pyodide, `np.from_dlpack` gives read-only arrays, so there only torch tensors can be written:
+
+```python
+@scram
+def scale_(x, k):
+    for i in range(len(x)):
+        x[i] *= k
+
+scale_(torch.randn(1000), 0.5)          # the tensor itself is changed
+```
+
+It compiles as the numpy array would, the same dtypes, views and strides, and shares that array's signature. A function returning the tensor untouched returns the tensor; any other array it returns is numpy's. A call took 2.0 µs with a torch tensor, against 0.86 with a numpy array and 1.7 with `t.numpy()` written out (x86-64 Windows).
+
+A tensor numpy can't share runs the function as Python, on the tensor itself, with a `FallbackWarning` saying why: one on a GPU, or one that requires grad (`t.detach()` gives one that doesn't). scramjit never needs torch: the library is the caller's.
+
 ## Views
 
 Indexing with fewer indices than dimensions, or with slices, gives a view, as in numpy. Nothing is copied and nothing is allocated, so a view costs a few variables, and reading through one runs as fast as `m[i, j]`:

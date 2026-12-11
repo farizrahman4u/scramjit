@@ -122,7 +122,7 @@ Built 2026-11-05 and 2026-11-06 (see "Object model" in `requirements.md`); tests
    - **Fusion with the branchy part:** logits processing, a grammar mask and sampling (top-p, min-p,
      speculative acceptance) in one kernel after the last projection, measured against the same
      steps as separate numpy calls.
-   - **Also needed:** torch tensors in and out zero-copy through `__dlpack__` (Adoption), or
+   - **Also needed:** torch tensors out zero-copy (in landed through `__dlpack__`, Adoption #5), or
      researchers can't call it from their models.
    - **Not the target:** datacenter GPU kernels (tensor cores, shared-memory tiling, async copies);
      WebGPU barely exposes matrix units, and Triton and CUDA already own that work.
@@ -245,7 +245,13 @@ after with `bench/`, and write the numbers into the item when done.
      would give batch- and thread-invariant results, the property reproducible LLM inference needs.
      Measure what the fixed tree costs against a free one.
 
-5. **Torch, JAX and CuPy tensors through `__dlpack__`:** issue #7.
+5. **Torch, JAX and CuPy tensors through `__dlpack__` (issue #7, built 2026-12-03).** A CPU tensor is passed as the
+   numpy array sharing its memory (`np.from_dlpack`; torch's `.numpy()`, half the cost) and shares that array's
+   signature; what runs as Python gets the tensor, and a GPU tensor or one requiring grad runs as Python with a
+   `FallbackWarning` saying why. A plan per tensor type: `x[0]` took 2.0 µs on a torch tensor against 0.86 on a numpy
+   array and 1.7 with `.numpy()` by hand (x86-64 Windows). Tests with torch skip without it; JAX and CuPy are untested
+   beyond the protocol (a stand-in class in `tests/test_dlpack.py`). Left: tensors as globals, and returning arrays
+   made in the function as tensors.
 6. **`# scram: parallel` on a loop, checked.** Measured first (2026-11-06): splitting a loop by hand already
    scales, since compiled code releases the GIL. A `ThreadPoolExecutor.map` over four ranges of one array ran
    4.0x on 4 threads and 5.0x on 8 (Linux, 8 logical cores), bit-identical, and it's now documented ("Splitting one
