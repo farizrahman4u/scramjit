@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scramjit"
-version = "0.0.8"
+version = "0.0.9"
 description = "Python at native speed: a JIT written in pure Python, compiling through cimo."
 readme = "README.md"
 license = { text = "MIT" }

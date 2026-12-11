@@ -10,7 +10,7 @@ Negative indices count from the end, as in Python. Indices are bounds-checked by
 
 ### Tensors from torch, JAX and CuPy
 
-From 0.0.8 a tensor of another library is an array too, with no `.numpy()` first: anything with `__dlpack__` whose memory is on the CPU is passed as the numpy array sharing that memory (`np.from_dlpack`, or torch's own `.numpy()`), so nothing is copied, and writes reach the tensor. Before numpy 2.1, as in Pyodide, `np.from_dlpack` gives read-only arrays, so there only torch tensors can be written:
+From 0.0.9 a tensor of another library is an array too, with no `.numpy()` first: anything with `__dlpack__` whose memory is on the CPU is passed as the numpy array sharing that memory (`np.from_dlpack`, or torch's own `.numpy()`), so nothing is copied, and writes reach the tensor. Before numpy 2.1, as in Pyodide, `np.from_dlpack` gives read-only arrays, so there only torch tensors can be written:
 
 ```python
 @scram
@@ -53,15 +53,15 @@ A variable can be assigned a different view later, as `x = x[1:]` does. Passing 
 
 | Passed | What happens |
 | --- | --- |
-| `np.float64`, `np.int64` or `np.bool_` where a Python number was passed before, or the other way round | From 0.0.8, the code already compiled, when the C generated for the numpy scalar is the same, which is when the result can't differ. When it can, as in `return a + b`, which gives `np.float64` for numpy scalars and `float` for Python's, one more compile, and the result Python gives. |
+| `np.float64`, `np.int64` or `np.bool_` where a Python number was passed before, or the other way round | From 0.0.9, the code already compiled, when the C generated for the numpy scalar is the same, which is when the result can't differ. When it can, as in `return a + b`, which gives `np.float64` for numpy scalars and `float` for Python's, one more compile, and the result Python gives. |
 | a Python `int` where a `float` was passed before | One more compile. An int stays an int in compiled code, as in Python, so `n // 2` or `return n` gives an int where `float(n)` gives a float. |
 | a view without gaps: `x[1:]`, a row `m[i]`, a column of a Fortran-order array | Nothing: it's the same signature as the array. |
-| a view with gaps: `x[::2]`, `x[::-1]`, `m.T`, `m[:, 0]` | One more compile, read in place through its steps. From 0.0.8 the call is as fast as an array's, plus about 0.4 µs to find the view's address. |
-| an array of another dtype: `int64` where `float64` was | One more compile, for that dtype; numpy's result for it. From 0.0.8 up to four dtypes and layouts of one argument each keep the fast call. |
+| a view with gaps: `x[::2]`, `x[::-1]`, `m.T`, `m[:, 0]` | One more compile, read in place through its steps. From 0.0.9 the call is as fast as an array's, plus about 0.4 µs to find the view's address. |
+| an array of another dtype: `int64` where `float64` was | One more compile, for that dtype; numpy's result for it. From 0.0.9 up to four dtypes and layouts of one argument each keep the fast call. |
 | a read-only array | One more compile. |
 | an array not in the machine's byte order, such as `'>f8'` | Python, with a `FallbackWarning`. |
 
-`np.ascontiguousarray()` on a view with gaps copies it, at numpy's speed, and the copy's loops may vectorize where the view's don't; it pays off only when the function reads the elements many times. On x86-64 Windows (`bench/compare.py`), a call of `x[0]` took 0.86 µs with an array; with `x[::2]`, 6.3 µs before 0.0.8 and 1.3 after; with a `float32` array after a `float64` one, 5.6 µs before and 1.0 after.
+`np.ascontiguousarray()` on a view with gaps copies it, at numpy's speed, and the copy's loops may vectorize where the view's don't; it pays off only when the function reads the elements many times. On x86-64 Windows (`bench/compare.py`), a call of `x[0]` took 0.86 µs with an array; with `x[::2]`, 6.3 µs before 0.0.9 and 1.3 after; with a `float32` array after a `float64` one, 5.6 µs before and 1.0 after.
 
 ### Assigning to a slice
 

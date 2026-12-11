@@ -232,8 +232,10 @@ is no sandbox.
 
 Pre-release: the API may still change.
 
-- **Releases.** 0.0.8 is on PyPI, needing CPython 3.12 or newer and cimo 0.0.6. New since 0.0.7: arrays a kernel makes are
-  freed with cimo's `module.free`, in Pyodide too. 0.0.7 marked disk-cache loads in `preflight --run`; 0.0.6 fixed an x86-64 NaN-sign miscompile
+- **Releases.** 0.0.9 is on PyPI, needing CPython 3.12 or newer and cimo 0.0.6. New since 0.0.8: torch, JAX and CuPy CPU
+  tensors are taken as arrays through `__dlpack__`, with nothing copied; numpy scalars reuse a Python number's compile when
+  the C is the same; views with gaps and a second dtype keep the fast call. 0.0.8 freed kernel blocks with cimo's
+  `module.free`; 0.0.7 marked disk-cache loads in `preflight --run`; 0.0.6 fixed an x86-64 NaN-sign miscompile
   (with cimo 0.0.6); 0.0.5 added CI on every platform below and numpy's
   results on x86-64; 0.0.4 lists that grow, sets, sorting, comparisons, instances and whole-array arithmetic.
 - **Tests.** About 3,000 differential tests compare each compiled function with CPython and numpy, bit for bit. CI runs them on Linux and Windows, x86-64 and arm64, macOS on Apple silicon, CPython 3.12, 3.13 (free-threaded too) and 3.14, and runs part of them in Pyodide. A NaN's sign bit may differ from CPython's, which itself differs between builds (see Gotchas).
