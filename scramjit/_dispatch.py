@@ -1844,10 +1844,11 @@ def _copy_back(lst, a, et, before):
 
 class Compiled:
     __slots__ = ('gl_types', 'module', 'kernel', 'ret', 'types', 'source', 'libm', 'locals', 'checks', 'hoisted', 'gotchas', 'stop', 'rerun', 'outs', 'lists',
-                 'counts', 'count_lines', 'count_heads', 'count_rest', 'array_args', 'records', 'io_size', 'free', 'frames', 'columns', 'instance_ret', 'tb_at')
+                 'counts', 'count_lines', 'count_heads', 'count_rest', 'array_args', 'records', 'io_size', 'free', 'frames', 'columns', 'instance_ret', 'tb_at', 'same_as')
 
     def __init__(self, kernel, ret, types_, source, libm, locals_=None, checks=None, hoisted=(), gotchas=None, stop=False, rerun=False):
         self.rerun = rerun
+        self.same_as = None                   # the entry of another signature whose C this one's is (_same_code)
         self.outs = []                        # written dict keys: (argument index, key, byte in io, type)
         self.lists = set()                    # the arguments that are lists the kernel writes
         self.columns = set()                  # (argument, attribute) of lists of instances the kernel writes
@@ -1881,6 +1882,7 @@ _profile = False                  # preflight --run: time each call
 _counts = None                    # preflight --counts: True, or the names of the functions to count
 _running = None                   # preflight --live: thread id -> (the function, native or not, when it started)
 _log = bool(os.environ.get('SCRAMJIT_LOG'))
+_PLAIN = {T.NP_FLOAT64: T.FLOAT, T.NP_INT64: T.INT, T.NP_BOOL: T.BOOL}    # a numpy scalar's Python number (_same_code)
 
 
 def enable_profile():
@@ -2029,7 +2031,18 @@ def _deep_guards(env, i, tag, x, t, n, path, again, leaves, places):
     return out
 
 
-def _make_plan(f, entry, args):
+_PLANS_CHAINED = 4            # signatures with the same Python types, arrays of another dtype or layout, that get a plan each
+
+
+def _then(plan):
+    """What a plan turns a call down to: the plan made before it, for the same Python types."""
+    def then(args):
+        return plan(*args)
+    then.sj_entries = plan.sj_entries
+    return then
+
+
+def _make_plan(f, entry, args, then=None):
     """A small function for calls with these argument types, or f._slow_call if they need the general
     path. It's generated because a call is where the time goes: what's known from the types is decided
     here, once. Anything it can't vouch for at call time (an int past 64 bits, an array of another
@@ -2038,7 +2051,7 @@ def _make_plan(f, entry, args):
         return _pooled_plan(f, entry, args)
     if any(t.kind in ('glist', 'record', 'gset') for t in entry.types) or entry.counts is not None or entry.ret.kind in ('list', 'glist', 'record', 'gset') or (entry.ret.kind == 'tuple' and any(t.kind in ('glist', 'record', 'gset') for t in entry.ret.elem)) or entry.instance_ret or any(t.kind in ('pool', 'ref') for t in entry.types):
         return f._slow_call
-    env = {'kernel': entry.kernel, 'slow': f._slow, 'failed': f._failed, 'box': f._box, 'ret': entry.ret, 'pool': [], 'compiled': entry,
+    env = {'kernel': entry.kernel, 'slow': then or f._slow, 'failed': f._failed, 'box': f._box, 'ret': entry.ret, 'pool': [], 'compiled': entry,
            'addressof': ctypes.addressof, 'from_buffer': ctypes.c_char.from_buffer, 'bytearray': bytearray, 'memoryview': memoryview}
     names = [f'a{i}' for i in range(len(args))]
     real = names[:len(args) - len(f._hidden or ())]
@@ -2073,9 +2086,14 @@ def _make_plan(f, entry, args):
             hidden.extend(_class_guards(env, i, t.cls, [a for a, _ in t.recipe['assigns']] + [m for m, _ in t.recipe['methods']]
                                             + ['__init__', '__new__', '__post_init__'], t.writes, again))
             continue
-        if t.kind == 'array' and (t.strided or T.is_pylist(t)):
+        if t.kind == 'array' and T.is_pylist(t):
             return f._slow_call
-        if t.kind == 'array':
+        if t.kind == 'array' and t.strided:        # a view with gaps: its address, shape, and steps in elements
+            env[f'd{i}'] = x.dtype
+            cargs.append(f'{n}.ctypes.data')
+            cargs.extend(f's{i}[{k}]' for k in range(x.ndim))
+            cargs.extend(f'st{i}[{k}] // {x.itemsize}' for k in range(x.ndim))
+        elif t.kind == 'array':
             env[f'd{i}'] = x.dtype
             cargs.append(f'p{i}' if x.flags.writeable else n)
             cargs.extend(f's{i}[{k}]' for k in range(x.ndim))
@@ -2116,7 +2134,13 @@ def _make_plan(f, entry, args):
     arrays = [i for i, t in enumerate(entry.types) if t.kind == 'array']
     src_guards = hidden
     for i, (t, n) in enumerate(zip(entry.types, names)):
-        if t.kind == 'array':
+        if t.kind == 'array' and t.strided:        # as _arg_type types it: not contiguous, every step whole elements
+            x = args[i]
+            steps = ' or '.join(f'st{i}[{k}] % {x.itemsize}' for k in range(x.ndim))
+            src_guards.append(f'    fl = {n}.flags\n    if {n}.dtype is not d{i} or {n}.ndim != {x.ndim} or fl.c_contiguous or not fl.aligned '
+                              f'or fl.writeable is not {bool(x.flags.writeable)}:\n        return slow({again})\n'
+                              f'    st{i} = {n}.strides\n    if {steps}:\n        return slow({again})\n    s{i} = {n}.shape')
+        elif t.kind == 'array':
             x = args[i]
             src_guards.append(f'    fl = {n}.flags\n    if {n}.dtype is not d{i} or {n}.ndim != {x.ndim} or not fl.c_contiguous or fl.writeable is not {bool(x.flags.writeable)}:\n        return slow({again})\n    s{i} = {n}.shape')
         elif t.kind == 'dict':
@@ -2141,7 +2165,7 @@ def _make_plan(f, entry, args):
         if at not in places:
             return f._slow_call
         src_guards.append(f'    if {n} is not {places[at]}:\n        return slow({again})')
-    addresses = ''.join(f'        p{i} = addressof(from_buffer({names[i]}))\n' for i in arrays if args[i].flags.writeable)
+    addresses = ''.join(f'        p{i} = addressof(from_buffer({names[i]}))\n' for i in arrays if args[i].flags.writeable and not entry.types[i].strided)
     take = (f'    try:\n{addresses}    except (ValueError, TypeError, BufferError):      # empty: no buffer to take the address of\n'
             f'        return slow({again})\n') if addresses else ''
     size = entry.io_size
@@ -2198,7 +2222,9 @@ def _make_plan(f, entry, args):
     return value
 """
     exec(src, env)  # noqa: S102
-    return env['plan']
+    plan = env['plan']
+    plan.sj_entries = (entry,) + (getattr(then, 'sj_entries', ()) if then else ())    # its own, then those it turns calls down to
+    return plan
 
 
 class _Marshalled:
@@ -2475,11 +2501,11 @@ class Function:
     @property
     def signatures(self):
         """The argument types of each compiled specialization."""
-        return [k for k, v in self._cache.items() if isinstance(v, Compiled)]
+        return [k for k, v in self._cache.items() if isinstance(v, Compiled) and v.same_as is None]
 
     def c(self, signature=None):
         """The C scramjit generated for a signature (the most recent one by default)."""
-        compiled = [v for v in self._cache.values() if isinstance(v, Compiled)]
+        compiled = [v for v in self._cache.values() if isinstance(v, Compiled) and v.same_as is None]
         if signature is None:
             if not compiled:
                 raise ValueError(f'{self.__name__} has no compiled signatures yet')
@@ -2686,9 +2712,16 @@ class Function:
             entry = self._specialize(key, args)
         if entry is PYTHON:
             return self._py(*real)
-        if self._replans and any(t.kind in ('dict', 'object') for t in entry.types):    # writing p['s'] can change what the plan checks for
+        types = tuple(map(type, real))
+        plan = self._plans.get(types)
+        if any(t.kind == 'array' for t in entry.types) and entry not in getattr(plan, 'sj_entries', (entry,)) \
+                and len(plan.sj_entries) < _PLANS_CHAINED:     # another dtype or layout: a plan of its own, before the others
+            new = _make_plan(self, entry, args, then=_then(plan))
+            if new is not self._slow_call:
+                self._set_plan(types, new)
+        elif self._replans and any(t.kind in ('dict', 'object') for t in entry.types):    # writing p['s'] can change what the plan checks for
             self._replans -= 1
-            self._set_plan(tuple(map(type, real)), _make_plan(self, entry, args))
+            self._set_plan(types, _make_plan(self, entry, args))
         return self._run(entry, args)
 
     def _failed(self, entry, status, io):
@@ -2763,6 +2796,10 @@ class Function:
             if entry is not None:
                 return entry
             sig = ', '.join(_describe(x, t) for x, t in zip(self._real(args), key))
+            same = self._same_code(key, args)
+            if same is not None:
+                self._cache[key] = same
+                return same
             t0 = time.perf_counter()
             try:
                 entry = self._compile(key, args)
@@ -2820,6 +2857,31 @@ class Function:
                                             source.body[0] if self._loop else None)
         if self._kwonly:
             self._py = self._by_keyword(self._py)
+
+    def _same_code(self, key, args):
+        """A compiled signature this one can share: numpy scalars where it had Python numbers, or the other way round,
+        when the C generated for these types is the same and so is everything made of its results. Then nothing can
+        differ, and the C isn't compiled again. Returns a copy of that signature's entry with these types, or None."""
+        if self._counting or _counts or None in key:
+            return None
+        plain = tuple(_PLAIN.get(t, t) for t in key)
+        old = next((v for k, v in self._cache.items() if isinstance(v, Compiled) and v.same_as is None and k != key
+                    and tuple(_PLAIN.get(t, t) for t in k) == plain), None)
+        if old is None:
+            return None
+        try:
+            c = Compiler(self._ctree or self._tree, list(key), self._fn.__globals__, self._filename, self._first - 1,
+                         self._boundscheck, self._parity, False, Unit(self), self._hidden_map() if self._hidden else None)
+            source = c.generate()
+        except Unsupported:
+            return None
+        if source != old.source or c.ret is not old.ret or c.instance_ret != old.instance_ret \
+                or [(i, k, 8 * c.out_slot(n), c.env[flat]) for n, (flat, i, k) in enumerate(c.outs)] != old.outs \
+                or c.written_lists() != old.lists or c.written_columns() != old.columns:
+            return None
+        entry = copy.copy(old)
+        entry.types, entry.same_as = key, old
+        return entry
 
     def _compile(self, key, args):
         if self._tree is None:

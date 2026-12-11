@@ -264,7 +264,13 @@ after with `bench/`, and write the numbers into the item when done.
      (Linux, WSL). The hint is worth little more than the hand split while parts start from Python: threads started from
      the C would need cimo to offer them (not checked).
 
-7. **Arguments that need no wrapping:** issue #6.
+7. **Arguments that need no wrapping (issue #6, built 2026-12-03).** A numpy scalar where a Python number was, or the
+   other way round, reuses the compiled entry when the C generated for it is identical and so are the return type and
+   what's written back (`_same_code`): no second compile, and `f.signatures` doesn't grow. A view with gaps gets a call
+   plan (its address from `.ctypes.data`, 0.4 µs), and arrays of another dtype or layout get one each, tried in turn
+   before the general path (`_PLANS_CHAINED`, 4). `x[0]` on x86-64 Windows: an array 0.86 µs; `x[::2]` 6.3 µs before,
+   1.3 after; a `float32` array after a `float64` one 5.6 before, 1.0 after. Left: an `int` where a `float` was still
+   compiles again (its C differs); a numpy scalar whose type reaches the result compiles again (it must).
 
 ## From cimo
 

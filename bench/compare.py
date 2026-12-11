@@ -298,7 +298,11 @@ def call_overhead(cy):
     """name -> column -> nanoseconds a call, best of 7 runs of 200,000 calls (Cython's typed module)."""
     x = np.ones(8)
     rows = {}
-    for name, fn, args in (('a + b (two floats)', K.add, (1.5, 2.25)), ('x[0] (a numpy array)', K.first, (x,))):
+    for name, fn, args, *warm in (('a + b (two floats)', K.add, (1.5, 2.25)),
+                                  ('a + b (np.float64)', K.add, (np.float64(1.5), np.float64(2.25))),
+                                  ('x[0] (a numpy array)', K.first, (x,)),
+                                  ('x[0] (x[::2], a view)', K.first, (np.ones(16)[::2],)),
+                                  ('x[0] (float32, 2nd)', K.first, (x.astype(np.float32),), (x,))):   # after a float64 array
         impl = {'CPython': fn, 'scramjit': scram(fn, fallback=False, cache=False),
                 'scramjit parity=False': scram(fn, fallback=False, cache=False, parity=False)}
         if numba is not None:
@@ -307,6 +311,8 @@ def call_overhead(cy):
             impl['Cython'] = getattr(cy, fn.__name__)
         row = {}
         for col, f in impl.items():
+            for w in warm:
+                f(*w)
             f(*args)
             n = 200_000
             ts = []

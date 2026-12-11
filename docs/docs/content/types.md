@@ -2,7 +2,7 @@
 
 ## Inferred from the call
 
-scramjit infers a type for every variable over the whole function, seeded by the types of the arguments at call time. A new combination of argument types (a `float32` array instead of `float64`, say) compiles a new specialization; each one is cached by its signature.
+scramjit infers a type for every variable over the whole function, seeded by the types of the arguments at call time. A new combination of argument types (a `float32` array instead of `float64`, say) compiles a new specialization; each one is cached by its signature. From 0.0.8, a numpy scalar where a Python number was passed, or the other way round, reuses the code when it would compile to the same C; see [Arguments need no wrapping](numpy.md#arguments-need-no-wrapping).
 
 A variable that takes several types unifies by Python's rules: `int` and `float` give `float`. Types that don't unify, such as a variable that is sometimes a number and sometimes an array, keep that code in Python; see [Fallback and errors](errors.md).
 

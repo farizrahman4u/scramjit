@@ -193,11 +193,12 @@ def test_a_new_type_is_a_new_signature():
         assert g(X) == number_in_loop(X)
         RATE = 2
         assert g(X) == number_in_loop(X) and type(g(X)) is type(number_in_loop(X))
-        RATE = np.float64(0.5)
+        assert len(g.signatures) == 2
+        RATE = np.float64(0.5)          # the C is the same as for a float: the result can't differ, nothing compiles
         assert g(X) == number_in_loop(X) and type(g(X)) is type(number_in_loop(X))
     finally:
         RATE = saved
-    assert len(g.signatures) == 3
+    assert len(g.signatures) == 2 and len(g._cache) == 3
 
 
 def test_a_global_that_stops_being_a_number_runs_as_python():
