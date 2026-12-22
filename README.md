@@ -233,9 +233,11 @@ is no sandbox.
 
 Pre-release: the API may still change.
 
-- **Releases.** 0.0.9 is on PyPI, needing CPython 3.12 or newer and cimo 0.0.6. New since 0.0.8: torch, JAX and CuPy CPU
-  tensors are taken as arrays through `__dlpack__`, with nothing copied; numpy scalars reuse a Python number's compile when
-  the C is the same; views with gaps and a second dtype keep the fast call. 0.0.8 freed kernel blocks with cimo's
+- **Releases.** 0.0.10 is on PyPI, needing CPython 3.12 or newer and cimo 0.0.6. New since 0.0.9: `bisect`'s
+  `bisect_left`, `bisect_right` and `insort` compile, on lists and arrays; a loop over a list of tuples passed in no
+  longer stops the compiler. 0.0.9 took torch, JAX and CuPy CPU tensors as arrays through `__dlpack__`, with nothing
+  copied, let numpy scalars reuse a Python number's compile when the C is the same, and kept the fast call for views
+  with gaps and a second dtype. 0.0.8 freed kernel blocks with cimo's
   `module.free`; 0.0.7 marked disk-cache loads in `preflight --run`; 0.0.6 fixed an x86-64 NaN-sign miscompile
   (with cimo 0.0.6); 0.0.5 added CI on every platform below and numpy's
   results on x86-64; 0.0.4 lists that grow, sets, sorting, comparisons, instances and whole-array arithmetic.
