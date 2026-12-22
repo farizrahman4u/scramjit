@@ -135,6 +135,10 @@ No builtin exists at runtime as a callable. Each is a rule in the compiler that 
   intermediate iterators. A result is materialized only when stored; `sum(x*x for x in a)`
   reduces in place.
 - `len`, `sum`, `min`, `max`, `abs`, `any`, `all`, `math.*` → inline code or C math calls.
+- `bisect`'s `bisect_left`, `bisect_right`, `insort_left`, `insort_right` → the binary search of CPython's `_bisect`
+  as a loop before the statement making the call (`_bisect.py`), so it compiles for every sequence that indexes. Only
+  where moving it there changes nothing (no condition around it, no other call in the statement but pure builtins);
+  `key=` stays Python.
 
 Iterator protocols (`__iter__`, `__next__`) never appear in generated code.
 

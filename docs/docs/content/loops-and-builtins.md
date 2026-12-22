@@ -66,6 +66,22 @@ for (int64_t i = 0; i < a_len; i++)
 
 numpy's functions and reductions, such as `np.sqrt(x[i])` and `x.sum()`, are in [Working with numpy](numpy.md#functions-on-single-numbers).
 
+## `bisect`
+
+`bisect_left`, `bisect_right` (and `bisect`), `insort_left` and `insort_right` (and `insort`) compile, called through the module or by a name imported from it, with `lo` and `hi` by position or by name. Each call becomes CPython's own binary search, so it works on anything the function can index: a list passed in, a list it grows, a numpy array, lists of tuples. The results and errors are Python's: a `lo` below 0 raises `ValueError`, a `hi` of `-1` or `None` means `len(a)`, and a `hi` past the end raises `IndexError`.
+
+```python
+from bisect import bisect_right, insort
+
+@scram
+def taken(starts, ends, first, end):
+    k = bisect_right(starts, first) - 1
+    ...
+    insort(starts, first)
+```
+
+The search runs just before the statement that calls it. Where that could change what Python does, the call stays Python: under `and`, `or` or `if`-`else`, in a comprehension, or in a statement that calls anything else but `len`, `min`, `max`, `abs`, `int`, `float`, `bool` or `range`. `insort` is a statement of its own. `key=` runs as Python.
+
 ## Calls between functions
 
 A compiled function can call another `@scram` function at module level, or imported from another module:

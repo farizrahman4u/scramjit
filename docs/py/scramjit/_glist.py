@@ -139,6 +139,16 @@ def receiver(call):
     return None
 
 
+def insorted(call):
+    """For insort(xs, v, ...) or bisect.insort_left(xs, v, ...), which _bisect lowers to a search and xs.insert(lo, v):
+    (xs, v), by the call's shape (a name that isn't bisect's only makes a list held by reference), else None."""
+    f = call.func if isinstance(call, ast.Call) else None
+    name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+    if name in ('insort', 'insort_left', 'insort_right') and len(call.args) >= 2 and isinstance(call.args[0], ast.Name):
+        return call.args[0], call.args[1]
+    return None
+
+
 def grown_names(tree, uses=True):
     """Names the function grows or empties (x.append(...), del x[i], x += [...]) or makes empty (x = []): these lists
     are held by reference. uses: also those it slices or asks `in` of (which may be arrays)."""
@@ -146,6 +156,8 @@ def grown_names(tree, uses=True):
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and receiver(n) and isinstance(receiver(n)[0], ast.Name):
             out.add(receiver(n)[0].id)
+        elif insorted(n) is not None:
+            out.add(insorted(n)[0].id)
         elif isinstance(n, ast.Delete):
             out |= {t.value.id for t in n.targets if isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name)}
         elif isinstance(n, ast.AugAssign) and isinstance(n.op, ast.Add) and isinstance(n.target, ast.Name) \
@@ -168,6 +180,8 @@ def held_names(tree):
     for n in ast.walk(tree):
         if isinstance(n, ast.Call) and receiver(n) and receiver(n)[1] in ('append', 'insert', 'extend'):
             out |= {a.id for a in n.args if isinstance(a, ast.Name)}
+        elif insorted(n) is not None and isinstance(insorted(n)[1], ast.Name):
+            out.add(insorted(n)[1].id)
         elif isinstance(n, ast.List):
             out |= {e.id for e in n.elts if isinstance(e, ast.Name)}
         elif isinstance(n, ast.Assign) and isinstance(n.value, ast.Name):
@@ -1239,19 +1253,21 @@ class GList:
         et = self.typeof(node).elem
         ct = self.gl_ctype(et)
         if et.kind == 'tuple':
+            from ._compiler import TupleOf
+
             def elem(k):
                 at = [0]
 
-                def walk(tt):
+                def walk(tt):                   # nested lists of (C value, flag): a tuple, whether one name or several take it
                     out = []
                     for x in tt.elem:
                         if x.kind == 'tuple':
                             out.append(walk(x))
                         else:
-                            out.append((f'(({ct} *){l}->p)[{k}].f{at[0]}', x, flag_of(x)))
+                            out.append((f'(({ct} *){l}->p)[{k}].f{at[0]}', flag_of(x)))
                             at[0] += 1
                     return out
-                return walk(et)
+                return TupleOf(walk(et), et)
             return f'(uint64_t){l}->n', elem
         if et.kind == 'array':
             return f'(uint64_t){l}->n', lambda k: ArrayOf(f'(({ct} *){l}->p)[{k}]', et)

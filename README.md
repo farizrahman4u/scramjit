@@ -139,6 +139,7 @@ lowered to plain loops. Later calls with the same types go straight to the compi
 | Calls to other `@scram` functions and to C from `cimo.compile`, usually inlined | Strings, objects |
 | Numbers and n-D numpy arrays, including dtypes like `uint8`; `Enum` and `IntEnum` members | Making instances; properties |
 | All of `math`, natively and in Pyodide (float `sumprod` excepted) | `str` |
+| `bisect`: `bisect_left`, `bisect_right`, `insort`, on lists and arrays | `bisect` with `key=` |
 | Dicts passed in, reading and writing keys it names | Dicts that gain keys, or built in the function |
 | Instances and dataclasses: attributes, objects in attributes, methods, making them, passing and returning them, `isinstance`, lists of them | Properties, `hasattr`, `vars()` |
 | numpy functions on single numbers: `np.sqrt(x[i])`, `np.sin`, `np.minimum` | `x.sum(axis=0)` and other reductions to arrays |
