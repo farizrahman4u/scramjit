@@ -84,6 +84,7 @@ VALUE_ERROR_MESSAGES = [
     'attempt to get argmin of an empty sequence',
     'negative shift count',
     'attempt to assign sequence of size {} to extended slice of size {}',
+    'lo must be non-negative',                                  # bisect
 ]
 OVERFLOW_ERROR_MESSAGES = [
     'cannot convert float infinity to integer',

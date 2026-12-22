@@ -831,3 +831,26 @@ def tuple_elements(pts):
 
 def test_tuple_elements():
     same_passed(tuple_elements, [(1, 2.5), (3, 4.0)])
+
+
+def tuple_loop(pts, q):
+    n, s = 0, 0.0
+    for p in pts:                                           # a whole tuple as a for loop's one variable
+        if p < q:
+            n += 1
+        s += p[1]
+    return n, s
+
+
+def tuple_loop_nested(rows):
+    s = 0
+    for r in rows:
+        a = r[1]
+        s += r[0] * 10 + a[0] - a[1]
+    return s
+
+
+def test_a_for_loop_over_tuples_binds_one_name():
+    """for p in pts, pts a list of tuples passed in: p is the whole tuple (the compiler took it as several names)."""
+    same_passed(tuple_loop, [(1, 2.5), (3, 4.0), (0, 1.0)], (2, 0.0))
+    same_passed(tuple_loop_nested, [(1, (2, 3)), (4, (5, 6))])

@@ -22,7 +22,7 @@ import math
 import re
 
 from . import _types as T
-from . import _webs
+from . import _bisect, _webs
 from ._errors import Unsupported
 from ._compare import Compare
 from ._gset import GSet, set_receiver, SNIPPET as GSET_SNIPPET
@@ -2053,7 +2053,7 @@ class Compiler(GList, Compare, GSet):
         self.ref_written = set()   # list parameters a callee given an element by reference writes
         local = {p.arg for p in fdef.args.posonlyargs + fdef.args.args}
         local |= {n.id for n in ast.walk(fdef) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-        self.f = ListReturns().visit(Tables().visit(Lazy(local, set(globals_)).visit(copy.deepcopy(fdef))))
+        self.f = ListReturns().visit(Tables().visit(Lazy(local, set(globals_)).visit(_bisect.lower(copy.deepcopy(fdef), local, globals_))))
         self.exact = parity    # False: C's float semantics where CPython parity costs speed
         self.globals = globals_
         self.filename = filename
@@ -2394,6 +2394,8 @@ class Compiler(GList, Compare, GSet):
             pass
         elif isinstance(s, ast.Expr) and docstring_ok and isinstance(s.value, ast.Constant) \
                 and isinstance(s.value.value, str):
+            pass
+        elif _bisect.failure(s) is not None:
             pass
         elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and receiver(s.value) and self.gl_is(receiver(s.value)[0]):
             self.gl_infer_method(s.value)
@@ -5382,6 +5384,10 @@ class Compiler(GList, Compare, GSet):
             self.emit(f'v_{name}__int = {1 if vt.kind == "int" else 0};')
 
     def stmt(self, s):
+        if _bisect.failure(s) is not None:          # a ValueError of a lowered call (_bisect)
+            self.mark(s)
+            self.emit(f'SJ_FAIL({VALUE_ERROR}, {self.line(s)}, {VALUE_ERROR_MESSAGES.index(_bisect.failure(s))}, 0);')
+            return
         if isinstance(s, ast.Expr) and self.rc_is_method(s.value):
             self.mark(s)
             self.rc_call(s.value)
