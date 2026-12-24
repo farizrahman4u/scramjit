@@ -29,6 +29,7 @@
       "pages": [
         ["caching", "Compilation and caching"],
         ["browser", "In the browser"],
+        ["devices", "On the GPU"],
         ["how-it-works", "How it works"]
       ]
     },

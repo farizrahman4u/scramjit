@@ -146,7 +146,9 @@ def _untouched(r, views, real):
 def _dlpack_plan(f, entry, views, real):
     """A plan for calls with tensors at these places: each made the numpy array sharing its memory, then the plan
     for those arrays. Anything that plan turns down, or a tensor numpy won't take, goes through f._call_dlpack."""
-    inner = _make_plan(f, entry, views, then=_turned_down)
+    # Only plans that can ask Python to rerun need the original arguments.
+    original = bool(entry.rerun)
+    inner = _make_plan(f, entry, views, then=_turned_down, original=original)
     if inner is f._slow_call:
         return None
     at = [(i, _as_numpy(type(x))) for i, x in enumerate(real) if _is_dlpack(type(x))]
@@ -159,7 +161,7 @@ def _dlpack_plan(f, entry, views, real):
         except Exception:                # noqa: BLE001 - a GPU tensor, one needing grad: _call_dlpack says why
             return f._call_dlpack(args)
         try:
-            r = inner(*views)            # turned down only by its checks, before the kernel runs
+            r = inner(args, *views) if original else inner(*views)
         except _TurnedDown:
             return f._call_dlpack(args)
         return _untouched(r, views, args)
@@ -2127,13 +2129,13 @@ def _then(plan):
     return then
 
 
-def _make_plan(f, entry, args, then=None):
+def _make_plan(f, entry, args, then=None, original=False):
     """A small function for calls with these argument types, or f._slow_call if they need the general
     path. It's generated because a call is where the time goes: what's known from the types is decided
     here, once. Anything it can't vouch for at call time (an int past 64 bits, an array of another
     dtype, dimension or layout, an empty one) goes to f._slow, so plans change only speed."""
     if any(t.kind == 'pool' for t in entry.types) and entry.counts is None:
-        return _pooled_plan(f, entry, args)
+        return f._slow_call if original else _pooled_plan(f, entry, args)
     if any(t.kind in ('glist', 'record', 'gset') for t in entry.types) or entry.counts is not None or entry.ret.kind in ('list', 'glist', 'record', 'gset') or (entry.ret.kind == 'tuple' and any(t.kind in ('glist', 'record', 'gset') for t in entry.ret.elem)) or entry.instance_ret or any(t.kind in ('pool', 'ref') for t in entry.types):
         return f._slow_call
     env = {'kernel': entry.kernel, 'slow': then or f._slow, 'failed': f._failed, 'box': f._box, 'ret': entry.ret, 'pool': [], 'compiled': entry,
@@ -2272,7 +2274,8 @@ def _make_plan(f, entry, args, then=None):
     rerun = ''
     if entry.rerun:
         env.update(f=f, RERUN=RERUN)
-        rerun = f"    if status == RERUN:\n        pool.append(entry)\n        return f._py({', '.join(real)})\n"
+        pyargs = '*original' if original else ', '.join(real)
+        rerun = f"    if status == RERUN:\n        pool.append(entry)\n        return f._py({pyargs})\n"
     saves = ''
     for n, (i, key, at, ot) in enumerate(entry.outs):
         env[f'okey{n}'], env[f'otype{n}'] = key, ot
@@ -2288,7 +2291,8 @@ def _make_plan(f, entry, args, then=None):
     if len(objects) > 1:
         pairs = ' or '.join(f'{a} is {b}' for k, a in enumerate(objects) for b in objects[k + 1:])
         src_guards.append(f'    if {pairs}:\n        return slow({again})')
-    src = f"""def plan({', '.join(real)}):
+    params = ['original', *real] if original else real
+    src = f"""def plan({', '.join(params)}):
 {chr(10).join(src_guards)}
 {take}    if pool:
         io, ioaddr, q, d = entry = pool.pop()
@@ -2702,13 +2706,13 @@ class Function:
         if entry is PYTHON:
             return self._py(*real)
         if _profile:
-            return _untouched(self._timed(key, entry, args), views, real)
+            return _untouched(self._timed(key, entry, args, original=real), views, real)
         types = tuple(map(type, real))
         if types not in self._plans:             # one plan for these types: what it turns down comes here
             plan = _dlpack_plan(self, entry, args, real)
             if plan is not None:
                 self._set_plan(types, plan)
-        return _untouched(self._run(entry, args), views, real)
+        return _untouched(self._run(entry, args, original=real), views, real)
 
     def _args_and_key(self, real):
         """The arguments with the globals after them, and the call's signature. A method found in it may read globals
@@ -2866,7 +2870,7 @@ class Function:
     def _slow_call(self, *args):
         return self._slow(args)
 
-    def _timed(self, key, entry, args):
+    def _timed(self, key, entry, args, original=None):
         s = self._stats.setdefault(key, [0, 0.0, 0.0])
         s[0] += 1
         t = time.perf_counter()
@@ -2875,7 +2879,9 @@ class Function:
             outer = _running.get(me)
             _running[me] = (self, entry is not PYTHON, t)
         try:
-            return self._py(*self._real(args)) if entry is PYTHON else self._run(entry, args)
+            if entry is PYTHON:
+                return self._py(*(self._real(args) if original is None else original))
+            return self._run(entry, args, original=original)
         finally:
             s[2 if entry is PYTHON else 1] += time.perf_counter() - t
             if _running is not None:
@@ -3221,20 +3227,20 @@ class Function:
             fields.append((k, t))
         return T.dict_of(fields)
 
-    def _run(self, entry, args, room=None, prebuilt=None):
+    def _run(self, entry, args, room=None, prebuilt=None, original=None):
         m = _marshal(entry, args, room, prebuilt)
         if m is None:                            # not as the signature said: can only be a class changed since
-            return self._py(*self._real(args))
+            return self._py(*(self._real(args) if original is None else original))
         io = bytearray(entry.io_size)
         status = entry.kernel(*m.cargs, io)
         if status == POOL_FULL:                  # nothing has been written back: the same call, with twice the room
-            return self._run(entry, args, 2 * m.room)
+            return self._run(entry, args, 2 * m.room, original=original)
         if m.made_k:
             self._made_into_pool(entry, io, args, m.pool_t, m.by_cls, m.columns, m.refcols, m.made_k)
         _write_back(entry, m, args)
         by_cls = m.by_cls
         if status == RERUN and entry.rerun:
-            return self._py(*self._real(args))
+            return self._py(*(self._real(args) if original is None else original))
         for i, key, at, ot in entry.outs:
             if isinstance(key, str) and key.endswith('.#count'):
                 continue                         # how many a pool holds: taken by _made_into_pool

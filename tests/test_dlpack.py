@@ -157,3 +157,31 @@ def test_torch_refused_after_the_plan_is_made():
         with pytest.raises(TypeError):
             f(Tensor(np.arange(3.), device=2))
     assert f(torch.arange(5.)) == 10.0
+
+
+def _power_then_tensor(x, k):
+    n = int(x[0])
+    return n ** k + x[1]          # n ** -1 reruns the call as Python, which adds the tensor's element
+
+
+def test_rerun_preserves_protocol_objects_on_first_and_cached_calls():
+    class OffsetTensor(Tensor):
+        def __getitem__(self, i):
+            return self.a[i] + 10 if i == 1 else self.a[i]
+
+    f = scram(_power_then_tensor, cache=False)
+    t = OffsetTensor(np.array([2.0, 3.0]))
+    for _ in range(2):
+        assert f(t, -1) == 13.5
+    assert f(t.a, -1) == 3.5
+
+
+@needs_torch
+def test_a_rerun_as_python_gets_the_tensor():
+    f = scram(_power_then_tensor, cache=False)
+    t = torch.tensor([2.0, 3.0], dtype=torch.float64)
+    assert type(f(t, 2)) is np.float64           # compiled: x[1] is numpy's
+    for _ in range(2):                           # the general path, then the plan
+        r = f(t, -1)
+        assert type(r) is torch.Tensor and r.item() == 3.5, r
+    assert type(f(np.array([2.0, 3.0]), -1)) is np.float64     # an array is still an array

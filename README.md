@@ -49,6 +49,13 @@ pip install scramjit numpy
 
 Requires CPython 3.12 or newer. numpy is only needed for your arrays.
 
+## Parallel loops on a device
+
+Use `@scram(device=scramjit.device())` for independent iterations over 32-bit arrays.
+This runs on WebGPU when available and uses the CPU otherwise. Install `wgpu` for native WebGPU.
+[Device functions](https://www.scramjit.dev/docs/content/devices.md) describes supported
+operations, keeping arrays on the device, texture sampling and browser use.
+
 ## Live demo
 
 <img src="https://raw.githubusercontent.com/farizrahman4u/scramjit/main/docs/readme/demo.gif" alt="The live demo: a flock of 1,200 boids runs slowly as plain Python. scramjit is switched on, the Python is swept into generated C, and the flock moves smoothly." width="840">
@@ -233,7 +240,9 @@ is no sandbox.
 
 Pre-release: the API may still change.
 
-- **Releases.** 0.0.10 is on PyPI, needing CPython 3.12 or newer and cimo 0.0.6. New since 0.0.9: `bisect`'s
+- **Releases.** 0.0.11 is on PyPI, needing CPython 3.12 or newer and cimo 0.0.7. New in 0.0.11 are
+  [device functions](https://www.scramjit.dev/docs/content/devices.md) and a fix for Python retries with DLPack tensors.
+  In 0.0.10, `bisect`'s
   `bisect_left`, `bisect_right` and `insort` compile, on lists and arrays; a loop over a list of tuples passed in no
   longer stops the compiler. 0.0.9 took torch, JAX and CuPy CPU tensors as arrays through `__dlpack__`, with nothing
   copied, let numpy scalars reuse a Python number's compile when the C is the same, and kept the fast call for views

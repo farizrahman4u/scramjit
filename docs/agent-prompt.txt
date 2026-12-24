@@ -6,6 +6,11 @@ Docs (raw Markdown): https://www.scramjit.dev/llms.txt
 ## What
 On the first call per argument-type signature, `@scram` generates C for the function and compiles it in-process with cimo, a pure-Python C compiler. No LLVM, C toolchain or binary wheels. Arrays aren't copied. The GIL is released, so threads run in parallel. Source stays plain Python. MIT licensed.
 
+## Device functions
+Use @scram(device=scramjit.device()) for a separate subset of Python with independent loop iterations,
+32-bit arithmetic and contiguous arrays. Host arrays are copied for WebGPU. Use dev.array for repeated launches.
+See https://www.scramjit.dev/docs/content/devices.md for limits, texture operations and the CPU device.
+
 ## Install
 pip install scramjit numpy
 CPython 3.12+ on Linux, Windows and macOS (Apple silicon), or Pyodide. numpy is only needed for arrays.
