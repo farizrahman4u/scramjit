@@ -18,7 +18,6 @@
 - [Loops and builtins](https://www.scramjit.dev/docs/content/loops-and-builtins.md): How range, zip, comprehensions and other builtins compile; calls between functions; calling C from cimo.compile
 - [Python data structures](https://www.scramjit.dev/docs/content/data-structures.md): tuples, lists, lists of lists, dicts, attributes of instances, enums and module-level constants: what compiles, what's copied, what stays Python
 - [Working with numpy](https://www.scramjit.dev/docs/content/numpy.md): arrays as arguments, views, slices, making arrays, functions and reductions, narrow dtypes, what numpy calls compile, gotchas
-- [Device functions](https://www.scramjit.dev/docs/content/devices.md) for parallel loops on WebGPU or the CPU, device arrays and textures
 - [Semantics](https://www.scramjit.dev/docs/content/semantics.md): Where results match CPython, and why
 - [Gotchas](https://www.scramjit.dev/docs/content/gotchas.md): Every known difference from CPython: 64-bit integers that wrap, n ** k with a negative k and x ** 0.5 with a negative x raise; and small functions, Ctrl-C, numpy warnings, debuggers and threads around a compiled call
 - [Fallback and errors](https://www.scramjit.dev/docs/content/errors.md): Fallback to Python, FallbackWarning and CompileError
@@ -28,6 +27,7 @@
 
 - [Compilation and caching](https://www.scramjit.dev/docs/content/caching.md): When compiling happens, the GIL and the disk cache
 - [In the browser](https://www.scramjit.dev/docs/content/browser.md): Pyodide, JupyterLite, marimo and PyScript
+- [Device functions](https://www.scramjit.dev/docs/content/devices.md) for parallel loops on WebGPU or the CPU, device arrays and textures
 - [How it works](https://www.scramjit.dev/docs/content/how-it-works.md): From syntax tree to machine code
 
 ## Reference
