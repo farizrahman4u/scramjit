@@ -158,6 +158,16 @@ def test_default_path_and_no_functions(proj, tmp_path_factory):
     assert r.returncode == 0 and 'no @scram functions' in r.stderr
 
 
+def test_a_relative_import_in_a_function_is_reported(tmp_path):
+    (tmp_path / 'm.py').write_text(textwrap.dedent('''
+        def facts(p):
+            from .other import parse
+            return [parse(x) for x in p.items if x.kind]
+    '''))
+    r = run(['-m', 'scramjit', 'preflight', 'm.py'], tmp_path)
+    assert 'Traceback' not in r.stdout + r.stderr and r.returncode == 0
+
+
 def test_a_syntax_error_is_reported_not_skipped(tmp_path):
     (tmp_path / 'bad.py').write_text('def f(:\n')
     r = run(['-m', 'scramjit', 'preflight', '.'], tmp_path)

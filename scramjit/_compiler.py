@@ -1914,7 +1914,7 @@ def shown_writes(stmts):
         own = [v for f, v in ast.iter_fields(s) if f not in STATEMENTS]
         writes, deferred, places, inside = set(), False, {}, set()
         for v in own:
-            for n in ast.walk(v) if isinstance(v, ast.AST) else [x for y in (v or []) if isinstance(y, ast.AST) for x in ast.walk(y)]:
+            for n in ast.walk(v) if isinstance(v, ast.AST) else [x for y in (v if isinstance(v, list) else ()) if isinstance(y, ast.AST) for x in ast.walk(y)]:
                 if isinstance(n, ast.Lambda):
                     deferred = deferred or any(getattr(m, 'sj_writes', None) for m in ast.walk(n))
                 if isinstance(n, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
