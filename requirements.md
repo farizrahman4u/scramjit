@@ -366,6 +366,16 @@ On each call the decorator reads the argument types (Python type, dtype, number 
 layout), generates C specialized to them, compiles it with cimo, and caches the result by
 signature, in memory and on disk.
 
+Before any caller builds a signature, it must see the complete list of
+implicit inputs, including globals read by callees, and the matching
+function tree. Another thread can enter during this first walk and
+otherwise specialize with a missing input. Only discovery needs a
+shared lock across a call chain. Compiled calls remain independent.
+
+CPython 3.12.3 gives `types.SimpleNamespace` its own attribute slot
+wrappers. Its fields still have ordinary read and write semantics.
+Subclasses must pass the same override checks as any other user class.
+
 Compiled code releases the GIL while it runs (as cimo kernels do), so Python threads calling a
 compiled function run in parallel. One loop split by hand into ranges over a `ThreadPoolExecutor` scaled
 4.0x on 4 threads (2026-11-06), so a parallel loop of scramjit's own is worth building only for what

@@ -30,6 +30,9 @@ from ._runtime import LIBM, POOL_FULL, PRELUDE, RERUN, RETURNS_INT, exception
 
 _cimo = None
 _cimo_lock = threading.Lock()
+# First calls can discover a shared callee or walk the same cycle from
+# opposite ends. Lock discovery as a whole, never running native code.
+_globals_lock = threading.RLock()
 
 
 def _get_cimo():
@@ -1204,11 +1207,13 @@ def _object_fields(x, names, written, calls=(), methods=None, nested=None, ids=N
             nested = _merge_nested(nested, more)
         if methods is not None:
             methods.update({m: (n, w) for m, (n, w, _) in found.items()})
-    if not any(_in_class(cls, '__getattribute__') is d for d in _DEFAULT_GET):
+    # Some CPython 3.12 builds expose separate slot wrappers for the
+    # built-in namespace. Do not extend the exception to user subclasses.
+    if cls is not types.SimpleNamespace and not any(_in_class(cls, '__getattribute__') is d for d in _DEFAULT_GET):
         return f'{cls.__name__} defines __getattribute__'
     if _in_class(cls, '__getattr__') is not _MISSING:
         return f'{cls.__name__} defines __getattr__'
-    if written and _in_class(cls, '__setattr__') is not _DEFAULT_SET:
+    if written and cls is not types.SimpleNamespace and _in_class(cls, '__setattr__') is not _DEFAULT_SET:
         return f'{cls.__name__} defines __setattr__ (a frozen dataclass does), and {sorted(written)[0]} is assigned'
     held = getattr(x, '__dict__', None)
     if type(held) is not dict:
@@ -2526,6 +2531,7 @@ class Function:
         self._why = {}            # signature -> (line, reason) it runs as Python
         self._stats = {}          # signature -> [calls, native seconds, Python seconds], under preflight --run
         self._lock = threading.Lock()
+        self._globals_ready = False
         self._hidden = None       # the globals this function reads, found at the first call: they may not exist before it
         self._hidden_from = None  # for each of those: (the dict it's in, its name there), which a called function's may differ in
         self._ctree = None        # the tree with those as parameters, which is what's compiled
@@ -2726,7 +2732,7 @@ class Function:
 
     def _add_method_globals(self, key):
         """Take the globals of the methods in these types, the instances' and the lists'. True if any were new."""
-        if self._hidden is None:
+        if not self._globals_ready:
             self._find_globals()
         new = []
         for t in key:
@@ -2736,7 +2742,7 @@ class Function:
                 w = ft.elem if ft.kind == 'function' else None
                 if not isinstance(w, Function) or w._tree is None:
                     continue
-                if w._hidden is None:
+                if not w._globals_ready:
                     w._find_globals()
                 for og, on in w._hidden_from:
                     if og is _POOLDICT:
@@ -2760,13 +2766,27 @@ class Function:
 
     def _with_globals(self, args):
         """The arguments, and after them the globals the function reads, as they are now."""
-        if self._hidden is None:
+        if not self._globals_ready:
             self._find_globals()
         if not self._hidden:
             return args
         return args + tuple(g.get(n, _MISSING) for g, n in self._hidden_from)
 
     def _find_globals(self):
+        """Publish the global arguments and their matching tree together."""
+        with _globals_lock:
+            # A recursive walk on this thread may see its own partial
+            # list. Competing callers cannot enter until the scan ends.
+            if self._hidden is not None:
+                return
+            try:
+                self._scan_globals()
+            except BaseException:
+                self._hidden = self._hidden_from = self._ctree = None
+                raise
+            self._globals_ready = True
+
+    def _scan_globals(self):
         """A number, tuple, array or dict at module level is one more input: it's read at each call and passed like the others, so
         loops can use it, a new value needs no recompile, and a new type is a new signature. Anything else stays a name."""
         self._hidden, self._hidden_from = [], []
@@ -2792,8 +2812,8 @@ class Function:
         self._hidden_from = [(g, n) for n in self._hidden]
         for n in callees:                # what they read is read at each call too, and may be in another module
             f = g[n]
-            if f._hidden is None:
-                f._find_globals()        # recursion finds this one's list unfinished, and won't compile anyway
+            if not f._globals_ready:
+                f._find_globals()
             for og, on in f._hidden_from:
                 if og is _POOLDICT:              # its own: a caller doesn't make it
                     continue
@@ -2859,7 +2879,7 @@ class Function:
         """What a compiled function needs to call this one."""
         if self._tree is None:
             raise Unsupported(None, self._why_not)
-        if self._hidden is None:
+        if not self._globals_ready:
             self._find_globals()
         return Callee(self, self._ctree or self._tree, self._fn.__globals__, self._filename, self._first - 1, self._boundscheck, self._parity,
                       [(id(g), n) for g, n in self._hidden_from], self._hidden_map(), self.__name__, npos=self._npos)

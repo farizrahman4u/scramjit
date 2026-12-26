@@ -240,7 +240,8 @@ is no sandbox.
 
 Pre-release: the API may still change.
 
-- **Releases.** 0.0.11 is on PyPI, needing CPython 3.12 or newer and cimo 0.0.7. New in 0.0.11 are
+- **Releases.** 0.0.12 is on PyPI, needing CPython 3.12 or newer and cimo 0.0.7. Concurrent first
+  calls now see all the globals read by a function and its callees. Version 0.0.11 added
   [device functions](https://www.scramjit.dev/docs/content/devices.md) and a fix for Python retries with DLPack tensors.
   In 0.0.10, `bisect`'s
   `bisect_left`, `bisect_right` and `insort` compile, on lists and arrays; a loop over a list of tuples passed in no

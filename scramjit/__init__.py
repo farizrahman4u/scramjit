@@ -12,7 +12,7 @@
 from ._dispatch import Function
 from ._errors import CompileError, FallbackWarning
 
-__version__ = '0.0.11'
+__version__ = '0.0.12'
 __all__ = ['scram', 'device', 'CompileError', 'FallbackWarning']
 
 

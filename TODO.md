@@ -5,9 +5,9 @@ Biggest first. `requirements.md` is the spec; this is the work queue. Smaller it
 
 ## Release
 
-0. **0.0.11 released (2026-12-25),** with cimo 0.0.7. Device functions and DLPack retries. The rule stays: the README, site and
+0. **0.0.12 released (2026-12-26),** with cimo 0.0.7. Fixed a race in global discovery on concurrent first calls. The README, site and
    docs describe the released version, and a feature on `main` but not on PyPI is released the same day or marked
-   "from 0.0.12" wherever it's mentioned (`AGENTS.md`). `tests/test_version.py` checks the version agrees everywhere it's written.
+   "from 0.0.13" wherever it's mentioned (`AGENTS.md`). `tests/test_version.py` checks the version agrees everywhere it's written.
 
 ## Object model: what's left
 
